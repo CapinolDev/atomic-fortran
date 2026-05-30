@@ -34,6 +34,7 @@ type :: atom_type
         type(chain_type), allocatable :: chains(:)
     contains
         procedure :: write_pdb
+        procedure :: read_pdb
         procedure :: add_chain
     end type structure_type
 
@@ -163,5 +164,128 @@ subroutine write_pdb(self, filename)
         close(u)
         
     end subroutine write_pdb
+
+     subroutine read_pdb(self, filename)
+        class(structure_type), intent(inout) :: self
+        character(len=*), intent(in)          :: filename
+        
+        integer :: u, ios, i, c_idx, r_idx
+        character(len=120) :: line
+        
+        type(atom_type)    :: temp_atom
+        character(len=1)   :: line_chain_id
+        integer            :: line_res_seq
+        character(len=4)   :: line_res_name
+        
+        logical :: chain_found, res_found
+
+        type(chain_type) :: new_chain
+        type(residue_type) :: new_res
+        
+        if (allocated(self%chains)) deallocate(self%chains)
+
+        
+        open(newunit=u, file=filename, status='old', action='read', iostat=ios)
+        if (ios /= 0) then
+            print *, "Error: Could not open file ", trim(filename)
+            return
+        end if
+
+        
+        do
+            read(u, '(A)', iostat=ios) line
+            if (ios /= 0) exit 
+            
+            
+            if (line(1:6) == "TITLE ") then
+                self%title = adjustl(line(7:80))
+                cycle
+            end if
+
+            
+            if (line(1:6) == "ATOM  " .or. line(1:6) == "HETATM") then
+                
+               
+                line_chain_id = line(22:22)
+                read(line(23:26), *) line_res_seq
+                line_res_name = line(18:21)
+                
+               
+                read(line(7:11), *)  temp_atom%id
+                temp_atom%name     = line(13:16)
+                temp_atom%element  = adjustl(line(77:78))
+                read(line(31:38), *) temp_atom%xyz(1)
+                read(line(39:46), *) temp_atom%xyz(2)
+                read(line(47:54), *) temp_atom%xyz(3)
+                read(line(55:60), *) temp_atom%occupancy
+                read(line(61:66), *) temp_atom%b_factor
+                
+               
+                temp_atom%charge   = 0.0_8
+                if (temp_atom%element == "O ") then
+                    temp_atom%mass = 15.999_8
+                elseif (temp_atom%element == "N ") then
+                    temp_atom%mass = 14.007_8
+                elseif (temp_atom%element == "C ") then
+                    temp_atom%mass = 12.011_8
+                elseif (temp_atom%element == "H ") then
+                    temp_atom%mass = 1.008_8
+                else
+                    temp_atom%mass = 1.000_8
+                end if
+
+               
+                c_idx = 0
+                chain_found = .false.
+                
+                if (allocated(self%chains)) then
+                    do i = 1, size(self%chains)
+                        if (self%chains(i)%chain_id == line_chain_id) then
+                            c_idx = i
+                            chain_found = .true.
+                            exit
+                        end if
+                    end do
+                end if
+                
+               
+                if (.not. chain_found) then
+                  
+                    new_chain%chain_id = line_chain_id
+                    call self%add_chain(new_chain)
+                    c_idx = size(self%chains)
+                end if
+                
+               
+                r_idx = 0
+                res_found = .false.
+                
+                if (allocated(self%chains(c_idx)%residues)) then
+                    do i = 1, size(self%chains(c_idx)%residues)
+                        if (self%chains(c_idx)%residues(i)%res_seq == line_res_seq) then
+                            r_idx = i
+                            res_found = .true.
+                            exit
+                        end if
+                    end do
+                end if
+                
+               
+                if (.not. res_found) then
+
+                    new_res%res_seq = line_res_seq
+                    new_res%res_name = line_res_name
+                    call self%chains(c_idx)%add_residue(new_res)
+                    r_idx = size(self%chains(c_idx)%residues)
+                end if
+                
+               
+                call self%chains(c_idx)%residues(r_idx)%add_atom(temp_atom)
+
+            end if
+        end do
+        
+        close(u)
+    end subroutine read_pdb
 
 end module atomic_types
